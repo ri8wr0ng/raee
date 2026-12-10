@@ -30,6 +30,9 @@ jobs:
     name: Resolve version
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       release: ${{ steps.gate.outputs.release }}
       version: ${{ steps.meta.outputs.version }}
@@ -76,6 +79,15 @@ jobs:
           if (( code == 0 )); then
             decide false "Skipped: only docs changed since $tag."
             exit 0
+          fi
+          # A broken release would otherwise rebuild and fail every hour. The schedule tries a commit
+          # once; a new push or Run workflow tries again.
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
+            failed="$(gh run list --workflow release.yml --commit "$GITHUB_SHA" --status failure --limit 1 --json databaseId --jq 'length')"
+            if (( failed > 0 )); then
+              decide false "Skipped: a release of ${GITHUB_SHA:0:7} already failed. Push a fix or use Run workflow to retry."
+              exit 0
+            fi
           fi
           decide true "Releasing: code changed since $tag."
       - id: meta
@@ -185,7 +197,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: sidecut-*
+          pattern: raee-*
           merge-multiple: true
           path: release-assets
       # Smoke results stay in the run's artifacts; the release carries installers only.
